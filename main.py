@@ -8,3 +8,4 @@ app.include_router(router)
 @app.get("/")
 async def index():
     return FileResponse("index.html")
+

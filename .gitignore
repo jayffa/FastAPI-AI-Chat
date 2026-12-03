@@ -2,3 +2,9 @@
 __pycache__/
 .idea/
 *.pyc
+rag_storage/
+*_chunks.json
+*_vectors.npz
+rag_*demo.py
+knowledge.txt
+test.pdf

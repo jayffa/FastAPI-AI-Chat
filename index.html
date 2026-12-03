@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>我的 AI 聊天助手</title>
+    <title>我的 AI 知识库聊天助手</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
@@ -16,8 +16,8 @@
         }
         .chat-container {
             width: 90%;
-            max-width: 800px;
-            height: 85vh;
+            max-width: 820px;
+            height: 88vh;
             background: #fff;
             border-radius: 12px;
             box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
@@ -26,7 +26,7 @@
             overflow: hidden;
         }
         .header {
-            padding: 16px 20px;
+            padding: 14px 20px;
             border-bottom: 1px solid #eee;
             display: flex;
             justify-content: space-between;
@@ -52,6 +52,79 @@
             font-size: 13px;
         }
         .btn-clear:hover { background: #ff7875; }
+
+        /* 新增：RAG 知识库工具栏 */
+        .rag-bar {
+            padding: 10px 20px;
+            background: #f6f9ff;
+            border-bottom: 1px solid #e6efff;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            font-size: 13px;
+        }
+        .rag-left {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+            flex: 1;
+            min-width: 0;
+        }
+        .btn-upload {
+            padding: 5px 12px;
+            background: #1677ff;
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            white-space: nowrap;
+        }
+        .btn-upload:hover { background: #4096ff; }
+        .btn-upload:disabled { background: #a0cfff; cursor: not-allowed; }
+        .btn-rag-clear {
+            padding: 5px 10px;
+            background: #fff;
+            color: #666;
+            border: 1px solid #d9d9d9;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+        .btn-rag-clear:hover { color: #ff4d4f; border-color: #ff4d4f; }
+        .rag-status {
+            color: #555;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            max-width: 340px;
+        }
+        .rag-toggle {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 10px;
+            border-radius: 16px;
+            border: 1px solid #d9d9d9;
+            background: #fff;
+            color: #555;
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+            transition: all 0.2s;
+        }
+        .rag-toggle.active {
+            background: #e6f4ff;
+            border-color: #1677ff;
+            color: #1677ff;
+            font-weight: 500;
+        }
+        .rag-toggle input { cursor: pointer; }
+
         .messages {
             flex: 1;
             padding: 20px;
@@ -116,7 +189,7 @@
 <body>
     <div class="chat-container">
         <div class="header">
-            <h2>🤖 Qwen AI 聊天助手</h2>
+            <h2>🤖 Qwen AI 知识库助手</h2>
             <div class="controls">
                 <label style="font-size: 13px; color: #666;">用户:</label>
                 <input type="text" id="sessionId" value="user_1">
@@ -124,12 +197,26 @@
             </div>
         </div>
 
+        <!-- 知识库控制栏 -->
+        <div class="rag-bar">
+            <div class="rag-left">
+                <input type="file" id="fileInput" accept=".pdf,.txt,.md" style="display: none;" onchange="uploadFile()">
+                <button class="btn-upload" id="uploadBtn" onclick="document.getElementById('fileInput').click()">📄 上传文档</button>
+                <button class="btn-rag-clear" onclick="clearRag()">清空知识库</button>
+                <span class="rag-status" id="ragStatus">知识库状态加载中...</span>
+            </div>
+            <label class="rag-toggle" id="ragToggleLabel">
+                <input type="checkbox" id="useRag" onchange="updateToggleUI()">
+                <span>知识库问答</span>
+            </label>
+        </div>
+
         <div class="messages" id="messages">
-            <div class="msg system">已连接后端，开始聊天吧</div>
+            <div class="msg system">已连接后端，开始聊天吧（上传 PDF/TXT/MD 可开启知识库问答）</div>
         </div>
 
         <div class="input-area">
-            <input type="text" id="userInput" placeholder="输入消息，按回车发送..." onkeypress="if(event.key==='Enter') sendMessage()">
+            <input type="text" id="userInput" placeholder="输入消息，按回车发送..." onkeydown="handleKeyDown(event)">
             <button id="sendBtn" onclick="sendMessage()">发送</button>
         </div>
     </div>
@@ -138,6 +225,11 @@
         const messagesDiv = document.getElementById("messages");
         const userInput = document.getElementById("userInput");
         const sendBtn = document.getElementById("sendBtn");
+        const uploadBtn = document.getElementById("uploadBtn");
+        const fileInput = document.getElementById("fileInput");
+        const ragStatus = document.getElementById("ragStatus");
+        const useRagCheckbox = document.getElementById("useRag");
+        const ragToggleLabel = document.getElementById("ragToggleLabel");
 
         function appendMsg(text, type) {
             const div = document.createElement("div");
@@ -148,24 +240,113 @@
             return div;
         }
 
+        function handleKeyDown(event) {
+            // 防止中文输入法敲回车选词时误发送
+            if (event.key === "Enter" && !event.isComposing) {
+                sendMessage();
+            }
+        }
+
+        function updateToggleUI() {
+            const active = useRagCheckbox.checked;
+            ragToggleLabel.classList.toggle("active", active);
+            userInput.placeholder = active
+                ? "【知识库模式】输入文档相关问题，按回车发送..."
+                : "输入消息，按回车发送...";
+        }
+
+        // 页面加载或文档变动时同步后端知识库状态
+        async function refreshRagStatus() {
+            try {
+                const res = await fetch("/rag/status");
+                const data = await res.json();
+                if (data.total_chunks > 0) {
+                    const fileList = data.files.join("、");
+                    ragStatus.textContent = `已加载：${fileList}（共 ${data.total_chunks} 块）`;
+                    ragStatus.title = `已加载文档：${fileList}`;
+                } else {
+                    ragStatus.textContent = "当前知识库为空";
+                    ragStatus.title = "";
+                }
+            } catch (err) {
+                ragStatus.textContent = "无法获取知识库状态";
+            }
+        }
+
+        async function uploadFile() {
+            const file = fileInput.files[0];
+            if (!file) return;
+
+            uploadBtn.disabled = true;
+            uploadBtn.textContent = "⏳ 解析向量化中...";
+
+            const formData = new FormData();
+            formData.append("file", file);
+
+            try {
+                const res = await fetch("/rag/upload", {
+                    method: "POST",
+                    body: formData
+                });
+                const data = await res.json();
+
+                if (!res.ok) {
+                    appendMsg(`上传失败：${data.detail || "未知错误"}`, "system");
+                } else {
+                    appendMsg(`已导入《${data.filename}》，新增 ${data.added_chunks} 个知识块（当前共 ${data.total_chunks} 块）`, "system");
+                    // 上传成功后自动勾选知识库模式
+                    useRagCheckbox.checked = true;
+                    updateToggleUI();
+                    await refreshRagStatus();
+                }
+            } catch (err) {
+                appendMsg("上传出错，请检查后端是否正在运行。", "system");
+            } finally {
+                uploadBtn.disabled = false;
+                uploadBtn.textContent = "📄 上传文档";
+                fileInput.value = ""; // 重置选择框，方便继续上传
+            }
+        }
+
+        async function clearRag() {
+            try {
+                await fetch("/rag/clear", { method: "POST" });
+                useRagCheckbox.checked = false;
+                updateToggleUI();
+                await refreshRagStatus();
+                appendMsg("已清空知识库，自动切回普通聊天模式", "system");
+            } catch (err) {
+                appendMsg("清空知识库失败，请检查后端状态。", "system");
+            }
+        }
+
         async function sendMessage() {
             const message = userInput.value.trim();
             const sessionId = document.getElementById("sessionId").value.trim() || "user_1";
+            const useRag = useRagCheckbox.checked;
             if (!message || sendBtn.disabled) return;
 
             appendMsg(message, "user");
             userInput.value = "";
             sendBtn.disabled = true;
 
-            // 先放一个空的 AI 气泡，等流式文字进来后往里填
             const aiMsgDiv = appendMsg("", "ai");
 
             try {
                 const response = await fetch("/chat", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ session_id: sessionId, message: message })
+                    body: JSON.stringify({
+                        session_id: sessionId,
+                        message: message,
+                        use_rag: useRag
+                    })
                 });
+
+                if (!response.ok) {
+                    aiMsgDiv.textContent = `请求失败（状态码 ${response.status}）`;
+                    return;
+                }
 
                 const reader = response.body.getReader();
                 const decoder = new TextDecoder("utf-8");
@@ -194,6 +375,9 @@
             messagesDiv.innerHTML = "";
             appendMsg(`已清空 ${sessionId} 的记忆，开始新对话`, "system");
         }
+
+        // 打开页面时自动同步已缓存的知识库状态
+        window.addEventListener("DOMContentLoaded", refreshRagStatus);
     </script>
 </body>
 </html>
